@@ -52,6 +52,32 @@ const syncGraphsRequestSchema = z
   })
   .openapi('SyncGraphsRequest')
 
+const graphItemSchema = z
+  .object({
+    graph_id: z.string().openapi({ example: 's66961' }),
+    title: z.string().nullable().openapi({ example: 'Traffic' }),
+    order_no: z.number().openapi({ example: 1 }),
+  })
+  .openapi('GraphItem')
+
+const subscriberWithGraphsSchema = z
+  .object({
+    subscriber_id: z.string().openapi({ example: '64518' }),
+    service_id: z.string().openapi({ example: 'NFSF001' }),
+    status: z.string().openapi({ example: 'FR' }),
+    graphs: z.array(graphItemSchema),
+  })
+  .openapi('SubscriberWithGraphs')
+
+const subscriberGraphsResponseSchema = z
+  .object({
+    page: z.number().openapi({ example: 1 }),
+    limit: z.number().openapi({ example: 10 }),
+    total: z.number().openapi({ example: 19389 }),
+    results: z.array(subscriberWithGraphsSchema),
+  })
+  .openapi('SubscriberGraphsResponse')
+
 const fttxCircuitResultSchema = z
   .object({
     subscriber_id: z.string().openapi({ example: 'S001' }),
@@ -256,6 +282,63 @@ const syncGraphsRoute = createRoute({
     },
     401: {
       description: 'Unauthorized',
+    },
+  },
+})
+
+const subscriberGraphsRoute = createRoute({
+  method: 'get',
+  path: '/graphs',
+  summary: 'Get Subscriber Zabbix Graphs',
+  description:
+    'Mengambil daftar grafik monitoring Zabbix yang terhubung ke subscriber, dikelompokkan per subscriber.',
+  security: [{ JWTAuth: [] }],
+  request: {
+    query: z.object({
+      service_id: z.string().optional().openapi({
+        example: 'NFSF001',
+        description:
+          'Filter kode layanan (misal: NFSF001 atau NFSF001,HOMESTD100). Kosongkan atau gunakan "all" untuk seluruh service ID.',
+      }),
+      status: z.string().optional().openapi({
+        example: 'FR',
+        description:
+          'Filter status subscriber (misal: FR atau AC atau AC,FR). Kosongkan atau gunakan "all" untuk seluruh status aktif.',
+      }),
+      subscriber_id: z.string().optional().openapi({
+        example: '64521',
+        description: 'Filter spesifik ID subscriber tertentu.',
+      }),
+      page: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .default(1)
+        .openapi({ example: 1 }),
+      limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .default(10)
+        .openapi({ example: 10 }),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: subscriberGraphsResponseSchema,
+        },
+      },
+      description: 'Data grafik subscriber berhasil diambil',
+    },
+    400: {
+      description: 'Bad Request - Parameter query tidak valid',
+    },
+    401: {
+      description: 'Unauthorized - JWT tidak valid',
     },
   },
 })
@@ -775,6 +858,24 @@ subscriberController.openapi(syncGraphsRoute, async (c) => {
     return c.json({ success: true, count })
   } catch (error) {
     console.error('Subscriber graph sync error:', error)
+    return c.json({ error: 'Internal Server Error' }, 500)
+  }
+})
+
+subscriberController.openapi(subscriberGraphsRoute, async (c) => {
+  const { service_id, status, subscriber_id, page, limit } =
+    c.req.valid('query')
+  try {
+    const data = await subscriberService.getSubscriberGraphs({
+      serviceId: service_id,
+      status,
+      subscriberId: subscriber_id,
+      page,
+      limit,
+    })
+    return c.json(data)
+  } catch (error) {
+    console.error('Subscriber graphs retrieval error:', error)
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })

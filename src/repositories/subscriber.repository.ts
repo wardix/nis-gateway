@@ -96,6 +96,23 @@ export interface BulkSubscriberProvisioningResult {
   status: string
 }
 
+export interface SubscriberGraphQueryOptions {
+  serviceId?: string
+  status?: string
+  subscriberId?: string
+  page: number
+  limit: number
+}
+
+export interface SubscriberGraphRow {
+  subscriber_id: string
+  service_id: string
+  status: string
+  graph_id: string
+  title: string | null
+  order_no: number
+}
+
 export interface ProvisioningQueryOptions {
   subscriber_id?: string
   username?: string
@@ -606,6 +623,93 @@ export class SubscriberRepository {
       }
     } catch (error) {
       console.error('Database error in findBulkProvisioningData:', error)
+      throw error
+    }
+  }
+
+  async findSubscriberGraphs(
+    options: SubscriberGraphQueryOptions,
+  ): Promise<{ results: SubscriberGraphRow[]; total: number }> {
+    const conditions: string[] = [
+      'EXISTS (SELECT 1 FROM CustomerServicesZabbixGraph cszg WHERE cszg.CustServId = cs.CustServId)',
+    ]
+    const params: unknown[] = []
+
+    if (options.subscriberId) {
+      conditions.push('cs.CustServId = ?')
+      params.push(options.subscriberId)
+    }
+
+    if (options.serviceId && options.serviceId !== 'all') {
+      const services = options.serviceId
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (services.length > 0) {
+        conditions.push(
+          `cs.ServiceId IN (${services.map(() => '?').join(', ')})`,
+        )
+        params.push(...services)
+      }
+    }
+
+    if (options.status && options.status !== 'all') {
+      const statuses = options.status
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (statuses.length > 0) {
+        conditions.push(
+          `cs.CustStatus IN (${statuses.map(() => '?').join(', ')})`,
+        )
+        params.push(...statuses)
+      }
+    } else {
+      // Default to non-terminated accounts
+      conditions.push("cs.CustStatus NOT IN ('NA')")
+    }
+
+    const whereClause = conditions.join(' AND ')
+    const offset = (options.page - 1) * options.limit
+    const subqueryParams = [...params, options.limit, offset]
+
+    const countQuery = `
+      SELECT COUNT(*) AS total
+      FROM CustomerServices cs
+      WHERE ${whereClause}
+    `
+
+    const dataQuery = `
+      SELECT
+          CAST(sub.CustServId AS CHAR) AS subscriber_id,
+          sub.ServiceId AS service_id,
+          sub.CustStatus AS status,
+          cszg.GraphId AS graph_id,
+          cszg.Title AS title,
+          cszg.OrderNo AS order_no
+      FROM (
+          SELECT cs.CustServId, cs.ServiceId, cs.CustStatus
+          FROM CustomerServices cs
+          WHERE ${whereClause}
+          ORDER BY cs.CustServId ASC
+          LIMIT ? OFFSET ?
+      ) AS sub
+      JOIN CustomerServicesZabbixGraph cszg ON sub.CustServId = cszg.CustServId
+      ORDER BY sub.CustServId ASC, cszg.OrderNo ASC, cszg.Id DESC
+    `
+
+    try {
+      const [results, totalCount] = await Promise.all([
+        sql.unsafe(dataQuery, subqueryParams),
+        sql.unsafe(countQuery, params),
+      ])
+
+      return {
+        results: results as unknown as SubscriberGraphRow[],
+        total: (totalCount[0] as { total: number }).total,
+      }
+    } catch (error) {
+      console.error('Database error in findSubscriberGraphs:', error)
       throw error
     }
   }

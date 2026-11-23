@@ -12,6 +12,34 @@ import type {
   UnallocatedSubscriberResult,
 } from '../repositories/subscriber.repository'
 
+export interface GraphItem {
+  graph_id: string
+  title: string | null
+  order_no: number
+}
+
+export interface SubscriberWithGraphs {
+  subscriber_id: string
+  service_id: string
+  status: string
+  graphs: GraphItem[]
+}
+
+export interface SubscriberGraphsResponse {
+  page: number
+  limit: number
+  total: number
+  results: SubscriberWithGraphs[]
+}
+
+export interface GetSubscriberGraphsOptions {
+  serviceId?: string
+  status?: string
+  subscriberId?: string
+  page?: number
+  limit?: number
+}
+
 export const DEFAULT_UNALLOCATED_EXCLUDED_SERVICES =
   env.EXCLUDED_NETWORK_SERVICES
     ? env.EXCLUDED_NETWORK_SERVICES.split(',')
@@ -236,6 +264,48 @@ export class SubscriberService {
       total: data.total,
       page,
       limit,
+    }
+  }
+
+  async getSubscriberGraphs(
+    options: GetSubscriberGraphsOptions = {},
+  ): Promise<SubscriberGraphsResponse> {
+    const page = Math.max(options.page ?? 1, 1)
+    const limit = Math.max(options.limit ?? 10, 1)
+
+    const { results: rows, total } =
+      await this.subscriberRepository.findSubscriberGraphs({
+        serviceId: options.serviceId,
+        status: options.status,
+        subscriberId: options.subscriberId,
+        page,
+        limit,
+      })
+
+    const grouped = new Map<string, SubscriberWithGraphs>()
+
+    for (const row of rows) {
+      if (!grouped.has(row.subscriber_id)) {
+        grouped.set(row.subscriber_id, {
+          subscriber_id: row.subscriber_id,
+          service_id: row.service_id,
+          status: row.status,
+          graphs: [],
+        })
+      }
+
+      grouped.get(row.subscriber_id)?.graphs.push({
+        graph_id: row.graph_id,
+        title: row.title,
+        order_no: row.order_no,
+      })
+    }
+
+    return {
+      page,
+      limit,
+      total,
+      results: Array.from(grouped.values()),
     }
   }
 }
