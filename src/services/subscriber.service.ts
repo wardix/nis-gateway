@@ -6,11 +6,29 @@ import type {
   SubscriberIpLookupResult,
   SubscriberLookupResult,
   SubscriberNetworkResult,
+  SubscriberPhoneType,
   SubscriberProvisioningResult,
   SubscriberRepository,
   SyncGraphItem,
   UnallocatedSubscriberResult,
 } from '../repositories/subscriber.repository'
+
+export interface SubscriberPhoneItem {
+  phone: string
+  name: string | null
+  salutation: string | null
+  technical: boolean
+  billing: boolean
+  description: string | null
+}
+
+export interface SubscriberPhonesResponse {
+  subscriber_id: string
+  subscriber_name: string | null
+  customer_id: string | null
+  company: string | null
+  phones: SubscriberPhoneItem[]
+}
 
 export interface GraphItem {
   graph_id: string
@@ -306,6 +324,53 @@ export class SubscriberService {
       limit,
       total,
       results: Array.from(grouped.values()),
+    }
+  }
+
+  async getSubscriberPhones(
+    subscriberId: string,
+    type: SubscriberPhoneType = 'all',
+  ): Promise<SubscriberPhonesResponse | null> {
+    const header =
+      await this.subscriberRepository.findSubscriberHeaderById(subscriberId)
+    if (!header) {
+      return null
+    }
+
+    if (!header.customer_id) {
+      return {
+        ...header,
+        phones: [],
+      }
+    }
+
+    const rawPhones = await this.subscriberRepository.findPhonesByCustomerId(
+      header.customer_id,
+      type,
+    )
+
+    // Deduplicate phone numbers while preserving the newest contact metadata and merging role flags
+    const phoneMap = new Map<string, SubscriberPhoneItem>()
+    for (const row of rawPhones) {
+      const existing = phoneMap.get(row.phone)
+      if (!existing) {
+        phoneMap.set(row.phone, {
+          phone: row.phone,
+          name: row.name,
+          salutation: row.salutation,
+          technical: Boolean(row.technical),
+          billing: Boolean(row.billing),
+          description: row.description,
+        })
+      } else {
+        existing.technical = existing.technical || Boolean(row.technical)
+        existing.billing = existing.billing || Boolean(row.billing)
+      }
+    }
+
+    return {
+      ...header,
+      phones: Array.from(phoneMap.values()),
     }
   }
 }

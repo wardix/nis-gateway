@@ -113,6 +113,24 @@ export interface SubscriberGraphRow {
   order_no: number
 }
 
+export type SubscriberPhoneType = 'all' | 'technical' | 'billing'
+
+export interface SubscriberPhoneHeader {
+  subscriber_id: string
+  subscriber_name: string | null
+  customer_id: string | null
+  company: string | null
+}
+
+export interface SubscriberPhoneRow {
+  phone: string
+  name: string | null
+  salutation: string | null
+  technical: number | null
+  billing: number | null
+  description: string | null
+}
+
 export interface ProvisioningQueryOptions {
   subscriber_id?: string
   username?: string
@@ -710,6 +728,67 @@ export class SubscriberRepository {
       }
     } catch (error) {
       console.error('Database error in findSubscriberGraphs:', error)
+      throw error
+    }
+  }
+
+  async findSubscriberHeaderById(
+    subscriberId: string,
+  ): Promise<SubscriberPhoneHeader | null> {
+    try {
+      const results = await sql`
+        SELECT
+          CAST(cs.CustServId AS CHAR) AS subscriber_id,
+          cs.CustAccName AS subscriber_name,
+          cs.CustId AS customer_id,
+          c.CustCompany AS company
+        FROM CustomerServices cs
+        LEFT JOIN Customer c ON c.CustId = cs.CustId
+        WHERE cs.CustServId = ${subscriberId}
+        LIMIT 1
+      `
+      return (results as unknown as SubscriberPhoneHeader[])[0] ?? null
+    } catch (error) {
+      console.error('Database error in findSubscriberHeaderById:', error)
+      throw error
+    }
+  }
+
+  async findPhonesByCustomerId(
+    customerId: string,
+    type: SubscriberPhoneType = 'all',
+  ): Promise<SubscriberPhoneRow[]> {
+    const conditions = [
+      'sp.custId = ?',
+      'sp.phone IS NOT NULL',
+      "TRIM(sp.phone) != ''",
+    ]
+
+    if (type === 'technical') {
+      conditions.push('sp.technical = 1')
+    } else if (type === 'billing') {
+      conditions.push('sp.billing = 1')
+    }
+
+    const query = `
+      SELECT
+        REPLACE(TRIM(sp.phone), ' ', '') AS phone,
+        sp.name,
+        tcs.salutation,
+        sp.technical,
+        sp.billing,
+        sp.phoneDescription AS description
+      FROM sms_phonebook sp
+      LEFT JOIN tapi_call_salutation tcs ON tcs.id = sp.salutationId
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY sp.insertTime DESC, sp.id DESC
+    `
+
+    try {
+      const results = await sql.unsafe(query, [customerId])
+      return results as unknown as SubscriberPhoneRow[]
+    } catch (error) {
+      console.error('Database error in findPhonesByCustomerId:', error)
       throw error
     }
   }

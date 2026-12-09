@@ -28,6 +28,30 @@ const subscriberLookupResponseSchema = z
   })
   .openapi('SubscriberLookupResponse')
 
+const subscriberPhoneItemSchema = z
+  .object({
+    phone: z.string().openapi({ example: '+6281360775507' }),
+    name: z.string().nullable().openapi({ example: 'Josep' }),
+    salutation: z.string().nullable().openapi({ example: 'Bapak' }),
+    technical: z.boolean().openapi({ example: true }),
+    billing: z.boolean().openapi({ example: false }),
+    description: z.string().nullable().openapi({ example: null }),
+  })
+  .openapi('SubscriberPhoneItem')
+
+const subscriberPhonesResponseSchema = z
+  .object({
+    subscriber_id: z.string().openapi({ example: '64255' }),
+    subscriber_name: z.string().nullable().openapi({ example: 'hartaty132' }),
+    customer_id: z.string().nullable().openapi({ example: '0200316567' }),
+    company: z
+      .string()
+      .nullable()
+      .openapi({ example: 'HARTATY EMI ERNEST LUMBAN GAOL' }),
+    phones: z.array(subscriberPhoneItemSchema),
+  })
+  .openapi('SubscriberPhonesResponse')
+
 const syncGraphsRequestSchema = z
   .object({
     data: z.array(
@@ -249,6 +273,51 @@ const phoneLookupRoute = createRoute({
     },
     401: {
       description: 'Unauthorized',
+    },
+  },
+})
+
+const subscriberPhonesRoute = createRoute({
+  method: 'get',
+  path: '/phones',
+  summary: 'Get Subscriber Phone Numbers',
+  description:
+    'Mendapatkan daftar nomor telepon kontak pelanggan dari sms_phonebook berdasarkan subscriber_id.',
+  security: [{ JWTAuth: [] }],
+  request: {
+    query: z.object({
+      subscriber_id: z
+        .string()
+        .min(1, { message: 'Subscriber ID is required' })
+        .openapi({ example: '64255' }),
+      type: z
+        .enum(['all', 'technical', 'billing'])
+        .optional()
+        .default('all')
+        .openapi({
+          example: 'all',
+          description:
+            'Filter peran kontak di phonebook: all, technical, atau billing',
+        }),
+    }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: subscriberPhonesResponseSchema,
+        },
+      },
+      description: 'Daftar nomor telepon subscriber berhasil diambil',
+    },
+    400: {
+      description: 'Bad Request - Parameter tidak valid',
+    },
+    401: {
+      description: 'Unauthorized',
+    },
+    404: {
+      description: 'Not Found - Subscriber tidak ditemukan',
     },
   },
 })
@@ -842,6 +911,23 @@ subscriberController.openapi(phoneLookupRoute, async (c) => {
     return c.json({ results: data })
   } catch (error) {
     console.error('Subscriber phone lookup error:', error)
+    return c.json({ error: 'Internal Server Error' }, 500)
+  }
+})
+
+subscriberController.openapi(subscriberPhonesRoute, async (c) => {
+  const { subscriber_id, type } = c.req.valid('query')
+  try {
+    const data = await subscriberService.getSubscriberPhones(
+      subscriber_id,
+      type,
+    )
+    if (!data) {
+      return c.json({ error: 'Subscriber not found' }, 404)
+    }
+    return c.json(data, 200)
+  } catch (error) {
+    console.error('Subscriber phones retrieval error:', error)
     return c.json({ error: 'Internal Server Error' }, 500)
   }
 })
