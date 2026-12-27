@@ -2,6 +2,9 @@ import { HTTPException } from 'hono/http-exception'
 import type {
   EmployeeRepository,
   EmployeeResult,
+  EmployeeSyncPayload,
+  EmployeeSyncStateResult,
+  EmployeeSyncSummary,
 } from '../repositories/employee.repository'
 
 export class EmployeeService {
@@ -15,5 +18,17 @@ export class EmployeeService {
     }
 
     return employee
+  }
+
+  async getEmployeeSyncState(
+    branchId: string,
+  ): Promise<EmployeeSyncStateResult[]> {
+    return this.employeeRepository.getSyncStateByBranch(branchId)
+  }
+
+  async syncEmployees(
+    payload: EmployeeSyncPayload,
+  ): Promise<EmployeeSyncSummary> {
+    return this.employeeRepository.syncEmployees(payload)
   }
 }
